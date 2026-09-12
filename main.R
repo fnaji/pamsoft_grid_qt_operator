@@ -14,6 +14,7 @@ library(stringi)
 
 
 source('aux_functions.R')
+source('memory_fit.R')
 
 ctx = tercenCtx()
 
@@ -388,9 +389,16 @@ tmpDir <- tempdir()
 
 # Prepare processor queu
 groups <- unique(qtTable$grdImageNameUsed)
-nCpusRequested = length(groups)
-ctx$requestResources(nCpus=nCpusRequested, ram=500000000, ram_per_cpu=500000000)
-nCores <- ctx$availableCores() 
+
+# Ask for a booking sized to this input (see memory_fit.R). Servers that
+# honour the request move the task to a worker with enough memory.
+request <- pg_resource_request(n_rows = nrow(qtTable), n_groups = length(groups))
+ctx$requestResources(nCpus = request$nCpus, ram = request$ram, ram_per_cpu = request$ram_per_cpu)
+
+# Then run only as many pamsoft_grid processes as fit in the memory limit the
+# container actually got, instead of one per core regardless.
+nCores <- pg_plan_workers(n_cores = ctx$availableCores(), n_groups = length(groups),
+                          log = function(msg) { cat(msg, "\n"); ctx$log(msg) })
 queu <- list()
 
 currentCore <- 1
